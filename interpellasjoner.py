@@ -172,7 +172,6 @@ rep_navn_pst = df_interpellasjoner["rep_navn"].value_counts(normalize=True).mul(
 rep_parti_pst = df_interpellasjoner["rep_parti"].value_counts(normalize=True).mul(100).round(1).head(10)
 
 # # # Grafer # # #
-# Sett delt Economist-inspirert tema for alle grafene (se plot_style.py)
 sett_tema()
 
 # Vidar kleppes interpellasjoner
@@ -220,7 +219,7 @@ ax.text(
 ax.set_facecolor(BAKGRUNN)
                  
 plt.savefig('grafer/interpellasjon_per_rep.png', bbox_inches='tight', dpi=DPI)
-plt.show()
+
 
 
 # Partifordelte interpellasjoner
@@ -302,7 +301,7 @@ ax.set_xlim(df_kum.index.min(), df_kum.index.max())
 ax.tick_params(axis='y', length=0)
 
 plt.savefig('grafer/interpellasjoner_per_parti.png', dpi=DPI, bbox_inches='tight')
-plt.show()
+
 
 df_nd_pp = (df_interpellasjoner
     .assign(dato=pd.to_datetime(df_interpellasjoner["dato"], format="%Y-%m-%d %H:%M:%S"))
@@ -355,7 +354,7 @@ ax.tick_params(axis="y", length=0)
 
 plt.tight_layout()
 plt.savefig("grafer/nd_pp_andel_år.png", bbox_inches="tight", dpi=DPI)
-plt.show()
+
 
 # Antall interpellasjoner per søkeord
 # Én interpellasjon kan dukke opp i flere kategorier
@@ -428,6 +427,5 @@ ax.text(
 ax.set_facecolor(BAKGRUNN)
 
 plt.savefig('grafer/søkeord.png', bbox_inches='tight', dpi=DPI)
-plt.show()
 
 df_interpellasjoner.to_excel('interpellasjoner_renset.xlsx', index=False)
