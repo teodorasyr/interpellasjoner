@@ -1,50 +1,118 @@
+import os
+import json
+import re
+import datetime as datetime
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
-import seaborn as sns
+from hjelpefunksjoner import *
 
-FARGE_PRIMÆR = "#080382"
-FARGE_SEKUNDÆR = "#9CADF0"
-SVART = "#0D0D0D"
-BAKGRUNN = "#FCFBF9"
-DPI = 300
+RÅ_JSON = "krs_alle_saker.json"
 
-def sett_tema():
-    sns.set_theme(style="ticks")
-    plt.rcParams["font.family"] = "sans-serif"
-    plt.rcParams["font.sans-serif"] = ["Segoe UI", "Arial", "Helvetica"]
-    plt.rcParams["axes.titleweight"] = "regular"
-    plt.rcParams["font.size"] = 11
-    plt.rcParams["axes.edgecolor"] = "#333333"
-    plt.rcParams["text.color"] = SVART
-    plt.rcParams["axes.labelcolor"] = SVART
-    plt.rcParams["xtick.color"] = "#444444"
-    plt.rcParams["ytick.color"] = "#444444"
-    plt.rcParams["figure.dpi"] = 150
-    plt.rcParams["savefig.dpi"] = 200
-    plt.rcParams["figure.facecolor"] = BAKGRUNN
-    plt.rcParams["axes.facecolor"] = BAKGRUNN
-    plt.rcParams["savefig.facecolor"] = BAKGRUNN
+# # # Scraping (kun hvis rådata ikke allerede finnes) # # #
+if not os.path.isfile(RÅ_JSON):
+    print('Rådata mangler. Scraper alle bystyresaker.')
+    alle = kjor_politiskagenda()
 
-def rydd_akse(ax, behold_y=True):
-    """Standard opprydning: fjern unødvendige rammer/akser."""
-    sns.despine(ax=ax)
-    if not behold_y:
-        ax.get_yaxis().set_visible(False)
-        sns.despine(ax=ax, left=True)
+    for mote in alle:
+        mote["moetetype"] = utled_moetetype(mote.get("tittel", ""))
 
-df_interpellasjoner = pd.read_excel('interpellasjoner_raw.xlsx')
+    with open(RÅ_JSON, "w", encoding="utf-8") as f:
+        json.dump(alle, f, ensure_ascii=False, indent=2)
+
+with open(RÅ_JSON, encoding="utf-8") as f:
+    data = json.load(f)
+
+# # # Ymse patterns til data cleaning # # #
+PATTERNS_NAVN_PARTI = [
+    r"[Ii]nterpellasjon fra r(?:epr?|per|erp)\.\s+([^,]+),\s*([^,;.\"«»]+?)(?:\s*[,;.]|\s+(?:om|vedr)[\s\.])",
+    r"[Ii]nterpellasjon fra representant\s+([^,]+),\s*([^,;.\"«»]+?)(?:\s*[,;.]|\s+(?:om|vedr)[\s\.])",
+    r"[Ii]nterpellasjon fra ([A-ZÆØÅ][a-zæøå]+(?: [A-ZÆØÅ][a-zæøå.]+)+),\s*([^,;.\"«»]+?)(?:\s*[,;.]|\s+(?:om|vedr)[\s\.])",
+    r"[Ii]nterpellasjon repr\.\s+([^,]+),\s*([^,;.\"«»]+?)(?:\s*[,;.]|\s+(?:om|vedr)[\s\.])",
+    r"[Ii]nterpellasjon fra ([A-ZÆØÅ][a-zæøå]+(?: [A-ZÆØÅ][a-zæøå.]+)+)\.\s+([A-ZÆØÅ]+)\b",
+    r"[Ii]nterpellasjon fra r(?:epr?|per|erp)\.\s+([^,]+),\s*([A-ZÆØÅ]+)\s+[\"\«]",
+    r"[Ii]nterpellasjon fra ([A-ZÆØÅ][^,]+),\s*([A-ZÆØÅ]{1,10}),\s*og\s+",
+    r"[Ii]nterpellasjon repr\.\s+([A-ZÆØÅ][a-zæøå]+ [A-ZÆØÅ][a-zæøå]+)\s+([A-ZÆØÅ][a-zæøå]+)\s+(?:vedr|om)\b",
+    r"[Ii]nterpellajson fra r(?:epr?|per|erp)\.\s+([^,]+),\s*([^,;.\"«»]+?)(?:\s*[,;.]|\s+(?:om|vedr)[\s\.])",
+]
+
+PATTERNS_INTERPELLASJON_TITTEL = [
+    r'"([^"]*)"',
+    r'(?:,\s*om\s*|,\s*vedr\.\s*)(.+)',
+    r'vedr\. (.+)',
+]
+
+# Til interpellasjoner som mangler partinavn
+HARDKODEDE = {
+    "Marte R. Ulltveit-Moe": "MDG",
+    "Odd. A. Salvesen": "PP",
+    "Odd A. Salvesen": "PP",
+    "Steinar B. Andersen": "FrP"
+}
+
+# # # Parsing av json-filen som inneholder alle sakene # # #
+df_interpellasjoner = []
+for mote in data:
+    for sak in mote["saker"]:
+        tittel = sak["tittel"]
+        if "interpellasjon" not in tittel.lower() and "interpellajson" not in tittel.lower():
+            continue
+
+        tittel = " ".join(tittel.split())  # normaliser whitespace
+        tittel = tittel.replace('""', '"').replace('«', '"').replace('»', '"')
+
+        rep_navn, rep_parti = None, None
+        for pattern in PATTERNS_NAVN_PARTI:
+            match = re.search(pattern, tittel)
+            if match:
+                rep_navn = match.group(1).strip()
+                rep_parti = match.group(2).strip()
+                break  # første treff
+
+        if rep_navn is None:
+            for navn, parti in HARDKODEDE.items():
+                if navn in tittel:
+                    rep_navn = navn
+                    rep_parti = parti
+                    break
+
+        # Skip hvis fortsatt none etter hardkoding
+        if rep_navn is None:
+            continue
+
+        if tittel is not None:
+            for pattern in PATTERNS_INTERPELLASJON_TITTEL:
+                match = re.search(pattern, tittel)
+                if match:
+                    interpellasjon_match = match.group(1).strip()
+                    break  # Første treff
+
+            if match is None:
+                interpellasjon_match = None
+
+        df_interpellasjoner.append({
+            "interpellasjon": interpellasjon_match,
+            "komplett_tittel": tittel,
+            "rep_navn": rep_navn.title(),
+            "rep_parti": rep_parti,
+            "dato": mote["moetedato"],
+            "år": datetime.datetime.strptime(mote["moetedato"], "%d.%m.%Y").year,
+            "valgperiode": mote["valgperiode"],
+            "saksnummer": sak["saksnummer"],
+            "møte_url": mote["url"]
+        })
+df_interpellasjoner = pd.DataFrame(df_interpellasjoner)
 
 # # # Generell data cleaning # # #
 # 2007 inneholder bare to interpellasjoner
-df_interpellasjoner = df_interpellasjoner[df_interpellasjoner['år']!=2007]
+df_interpellasjoner = df_interpellasjoner[df_interpellasjoner['år'] != 2007]
 # Gidder ikke ta med 2026 fordi det er ukomplett år
-df_interpellasjoner = df_interpellasjoner[df_interpellasjoner['år']!=2026]
+df_interpellasjoner = df_interpellasjoner[df_interpellasjoner['år'] != 2026]
 # Fjern ikke-interpellasjoner
-df_interpellasjoner = df_interpellasjoner[df_interpellasjoner['komplett_tittel']!="Utvidelse av skjenketid i sommersesongen etter Interpellasjon fra repr. Halvor Hulaas, FRP."]
-df_interpellasjoner = df_interpellasjoner[df_interpellasjoner['komplett_tittel']!="Når et spørsmål bare skal være et spørsmål – om interpellasjoner i kommunene"]
+df_interpellasjoner = df_interpellasjoner[df_interpellasjoner['komplett_tittel'] != "Utvidelse av skjenketid i sommersesongen etter Interpellasjon fra repr. Halvor Hulaas, FRP."]
+df_interpellasjoner = df_interpellasjoner[df_interpellasjoner['komplett_tittel'] != "Når et spørsmål bare skal være et spørsmål – om interpellasjoner i kommunene"]
 
-# Fiks interpellasjonstitler manuelt som ikke har blitt korrigert av tidligere parsing (ikke i dette scriptet)
+# Fiks interpellasjonstitler manuelt som ikke har blitt korrigert av tidligere parsing
 interpellasjon_tittel_erstatniger = ({
     "Interpellasjon fra repr. Espen Saga, H, Tilstanden innenfor kommunens tilbud til psykisk utviklingshemmede": "Tilstanden innenfor kommunens tilbud til psykisk utviklingshemmede",
     "Interpellasjon fra repr. Marte R. Ulltveit-Moe, MDG om Reparatørbyen Kristiansand": "Reparatørbyen Kristiansand",
@@ -71,7 +139,7 @@ interpellasjon_tittel_erstatniger = ({
     })
 
 for feil_tittel, riktig_tittel in interpellasjon_tittel_erstatniger.items():
-    df_interpellasjoner.loc[df_interpellasjoner["komplett_tittel"]==feil_tittel, "interpellasjon"] = riktig_tittel
+    df_interpellasjoner.loc[df_interpellasjoner["komplett_tittel"] == feil_tittel, "interpellasjon"] = riktig_tittel
 
 # Rens partinavn
 rep_parti_erstatninger = ({
@@ -80,9 +148,9 @@ rep_parti_erstatninger = ({
     "MG": "MDG",
     "Venstre": "V",
     "DE": "ND",
-    "FP": "Folkets Parti", # For å skille fra FrP
+    "FP": "Folkets Parti",  # For å skille fra FrP
     "Marte R": "MDG",
-    "vedr": "ND", # Et tilfelle hvor VK parti blir registrert som "vedr"
+    "vedr": "ND",  # Et tilfelle hvor VK parti blir registrert som "vedr"
     "Demokratene": "ND",
     "DEM": "ND",
     "FRP": "FrP",
@@ -92,7 +160,7 @@ rep_parti_erstatninger = ({
     })
 
 for feil_parti, riktig_parti in rep_parti_erstatninger.items():
-    df_interpellasjoner.loc[df_interpellasjoner["rep_parti"]==feil_parti, "rep_parti"] = riktig_parti
+    df_interpellasjoner.loc[df_interpellasjoner["rep_parti"] == feil_parti, "rep_parti"] = riktig_parti
 
 # Rens feil i representantnavn
 rep_navn_erstatninger = ({
@@ -120,7 +188,7 @@ rep_navn_erstatninger = ({
     })
 
 for feil_navn, riktig_navn in rep_navn_erstatninger.items():
-    df_interpellasjoner.loc[df_interpellasjoner["rep_navn"]==feil_navn, "rep_navn"] = riktig_navn
+    df_interpellasjoner.loc[df_interpellasjoner["rep_navn"] == feil_navn, "rep_navn"] = riktig_navn
 
 # Ett møte er registrert to ganger i to forskjellige valgperioder
 df_interpellasjoner = df_interpellasjoner[~(
@@ -217,9 +285,9 @@ ax.text(
     ha="left", va="top")
 
 ax.set_facecolor(BAKGRUNN)
-                 
-plt.savefig('grafer/interpellasjon_per_rep.png', bbox_inches='tight', dpi=DPI)
 
+plt.savefig('grafer/interpellasjon_per_rep.png', bbox_inches='tight', dpi=DPI)
+plt.show()
 
 
 # Partifordelte interpellasjoner
@@ -301,7 +369,7 @@ ax.set_xlim(df_kum.index.min(), df_kum.index.max())
 ax.tick_params(axis='y', length=0)
 
 plt.savefig('grafer/interpellasjoner_per_parti.png', dpi=DPI, bbox_inches='tight')
-
+plt.show()
 
 df_nd_pp = (df_interpellasjoner
     .assign(dato=pd.to_datetime(df_interpellasjoner["dato"], format="%Y-%m-%d %H:%M:%S"))
@@ -354,7 +422,7 @@ ax.tick_params(axis="y", length=0)
 
 plt.tight_layout()
 plt.savefig("grafer/nd_pp_andel_år.png", bbox_inches="tight", dpi=DPI)
-
+plt.show()
 
 # Antall interpellasjoner per søkeord
 # Én interpellasjon kan dukke opp i flere kategorier
@@ -427,5 +495,6 @@ ax.text(
 ax.set_facecolor(BAKGRUNN)
 
 plt.savefig('grafer/søkeord.png', bbox_inches='tight', dpi=DPI)
+plt.show()
 
 df_interpellasjoner.to_excel('interpellasjoner_renset.xlsx', index=False)
