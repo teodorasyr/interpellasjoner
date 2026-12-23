@@ -1,3 +1,4 @@
+# %%
 import os
 import json
 import re
@@ -472,7 +473,7 @@ ax.text(
     fontsize=45, fontweight="bold", color=FARGE_PRIMÆR,
     ha="left", va="bottom")
 ax.text(
-    VENSTRE, 1.10, "De fleste interpellasjoner handler om helse,\nikke SIAN og dusørordniger",
+    VENSTRE, 1.10, "De fleste interpellasjoner handler om ganske\nhverdagslige saker",
     transform=ax.transAxes,
     fontsize=14, fontweight="bold", color="#1a1a1a",
     ha="left", va="bottom")
@@ -497,4 +498,4 @@ ax.set_facecolor(BAKGRUNN)
 plt.savefig('grafer/søkeord.png', bbox_inches='tight', dpi=DPI)
 plt.show()
 
-df_interpellasjoner.to_excel('interpellasjoner_renset.xlsx', index=False)
+df_interpellasjoner.to_csv('interpellasjoner_renset.csv', index=False)
